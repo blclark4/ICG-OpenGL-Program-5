@@ -445,12 +445,12 @@ void timerFunc(int timerId) {
 // the following function resets the current object to
 // the cardinal position and starts the wait before rotation
 void objectGeneralInit() {
-    g_ObjectXPos = INIT_OBJ_X;      
-    g_ObjectYPos = INIT_OBJ_Y;
-    g_ObjectRotPos = 0.0f;
-    g_ObjectSize = INIT_OBJ_SIZE;
-    g_IsRotating = false;
-    g_WaitLeft = g_WaitForRotation;  // set wait time for rotation
+    g_ObjectXPos = INIT_OBJ_X;  // Cardinal x
+    g_ObjectYPos = INIT_OBJ_Y;  // Cardinal y
+    g_ObjectRotPos = 0.0f;      // Cardinal rotation 
+    g_ObjectSize = INIT_OBJ_SIZE;  // Cardinal size
+    g_IsRotating = false;    // not rotating
+    g_WaitLeft = g_WaitForRotation;  // start rotation countdown
 }
 
 

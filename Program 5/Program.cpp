@@ -534,7 +534,7 @@ void drawUI() {
     // Translate to button location
     glTranslatef(g_SphereIcon_x, g_SphereIcon_y, g_ObjectZPos);
 
-    glEnableClientState(GL_VERTEX_ARRAY);   // 
+    glEnableClientState(GL_VERTEX_ARRAY); 
     glEnableClientState(GL_COLOR_ARRAY);
 
     // set arrays for outer border
