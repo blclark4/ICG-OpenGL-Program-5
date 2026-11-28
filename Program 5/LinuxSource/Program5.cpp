@@ -3,7 +3,47 @@
 #include <GL/freeglut.h>
 #include "OpenGL445Setup-2026.h"
 
+/* Graphics Pgm 5 for Brian Clark 
+    Mini-Modeler
+    EXTRA CREDIT:
+            1. Pressing the C key will swap between Copper material and Silver material
+               for the object being rendered.
+            2. Pressing the F key will move the camera closer to the objects being rendered
+               and pressing the B key will move the camera away.
 
+    Program Structure:
+
+    Global Variables:  Position and orientation of the modeled object are maintained in 
+                       g_ObjectXPos, g_ObjectYPos, g_ObjectZPos, g_ObjectSize, and
+                       g_ObjectRotPos and used to render the object.
+                       Whether the view is perspective or orthogonal is tracked in g_IsPerpectiveView.
+                       Information for the single lighting source can be found in the arrays
+                       lightAmbient, lightDiffuse, lightSpecular, and lightPosition.
+                       General material information is stored in structs mCopper and mSilver, 
+                       which are swapped into and out of the global variable g_ObjectMat.
+                       Object rotation is turned off and on with g_WaitLeft and g_IsRotating.
+
+    Display:  display_func() is the display event handler, which sets the background, the 
+              lighting (via setLighting()), renders the current object (via drawShere() or drawCube()),
+              and renders all User Interface buttons (via drawUI()). The UI buttons and icons are 
+              drawn by use of vertex and color arrays that are defined in global variables g_Box_Vertices,
+              g_Box_Colors, g_CircleIcon_Vertices, g_CircleIcon_Colors, g_SquareIcon_Vertices, 
+              g_SquareIcon_Colors, g_PlusIcon_Verices, g_PlusIcon_Colors, g_MinusIcon_Vertices, and
+              g_MinusIcon_Colors.
+
+
+    Animation: Timer callbacks to timer_func() manage the animation by modifying the global 
+               position and orientation variables. The only movement is rotation, which is 
+               also turned on and off within the timer_func(), again managed with g_IsRotating
+               and g_WaitLeft to count down the wait before the object begins rotating.
+
+    Keyboard events:  The keyboardFunction() handles all keypresses. These include the C to change
+                the material of the displayed object, the P to toggle into and out of perspective
+                view, and the F and B keys, which move the camera Forward and Back.
+    
+
+
+*/
 
 
 #define canvas_Width 800
@@ -11,9 +51,12 @@
 char canvas_Name[] = "Program 5 Mini-Modeler";
 
 
-
+// This is the only timer ID used for this application.
+// While rotation occurs, this ID handles the next frame
+// While waiting to rotate, this ID counts down the wait time
 #define TID_ROT 2
 
+// define the initial object size, x and y positions
 #define INIT_OBJ_SIZE 50.0
 #define INIT_OBJ_X 0.0f
 #define INIT_OBJ_Y 0.0f
@@ -44,9 +87,6 @@ GLfloat g_PlusIcon_y = -(canvas_Height / 2.0f) + g_ScreenMargin + (g_Icon_Outer_
 GLfloat g_MinusIcon_x = g_CubeIcon_x;  // horizontally in line with the cube button
 GLfloat g_MinusIcon_y = g_PlusIcon_y;  // vertically in line with the plus icon
 
-// Global flag for turning perspective view on and off
-bool g_IsPerpectiveView = false;
-
 // Button hot spots in screen coordinates
 // Set by setButtonRanges() at startup
 // Array order:  [X-Low, Y-Low, X-High, Y-High]
@@ -55,6 +95,11 @@ int cubRng[4];  // cube range
 
 int plsRng[4];  // plus range
 int minRng[4];  // minus range
+
+
+// Global flag for turning perspective view on and off
+bool g_IsPerpectiveView = false;
+
 
 
 // Global z position for everything
@@ -350,7 +395,7 @@ void drawCube(float x, float y, float rotation, float size) {
 
     glutSolidCube(size);    // draw the cube
 
-    glPopMatrix();  // reset transformation
+    glPopMatrix();  // reset base transformation
 }
 
 // Draws the sphere object in the specified position
@@ -358,15 +403,17 @@ void drawSphere(float x, float y, float rotation, float size) {
 
     glPushMatrix();  // save the current transform
 
-    glTranslatef(x, y, g_ObjectZPos);        // Ob
-    glRotatef(rotation, 0.0f, 1.0f, 0.0f);
+    glTranslatef(x, y, g_ObjectZPos);        // Go to object x,y
+    glRotatef(rotation, 0.0f, 1.0f, 0.0f);   // rotate around y
 
     // set material values
     setMaterial(g_ObjectMat);
 
-    glutSolidSphere(size / 2.0, 10 * size, 10 * size);
+    // draw the sphere
+    // scale the slices and stacks by size
+    glutSolidSphere(size / 2.0, 10 * size, 10 * size); 
 
-    glPopMatrix();
+    glPopMatrix();   // reset base transformation
 }
 
 // Handles glut timer callbacks, was able to use just one 
@@ -374,9 +421,10 @@ void drawSphere(float x, float y, float rotation, float size) {
 void timerFunc(int timerId) {
     // the object is rotating  
     if (timerId == TID_ROT && g_IsRotating) {
-        g_ObjectRotPos += rotationRate;
+        g_ObjectRotPos += rotationRate;     // apply rot. rate
+        // represent total rotation between 0 and 360
         if (g_ObjectRotPos >= 360.0f) g_ObjectRotPos -= 360.0f;
-        glutPostRedisplay();
+        glutPostRedisplay();  // display changes
     }
     // the object is waiting to rotate
     else if (timerId == TID_ROT && g_IsRotating == false) {
@@ -394,172 +442,221 @@ void timerFunc(int timerId) {
 
 
 
-
+// the following function resets the current object to
+// the cardinal position and starts the wait before rotation
 void objectGeneralInit() {
-    g_ObjectXPos = INIT_OBJ_X;
+    g_ObjectXPos = INIT_OBJ_X;      
     g_ObjectYPos = INIT_OBJ_Y;
     g_ObjectRotPos = 0.0f;
     g_ObjectSize = INIT_OBJ_SIZE;
     g_IsRotating = false;
-    g_WaitLeft = g_WaitForRotation;
+    g_WaitLeft = g_WaitForRotation;  // set wait time for rotation
 }
 
 
-
+// mouseFunction - handles mouse click actions
+// Detects "button clicks" by comparing to screen range coordinates,
+// Any left clicks not set to the button are translated into screen 
+// coordinates.
 void mouseFunction(int button, int state, int x, int y) {
-    std::cout << "x: " << x << "   y: " << y << std::endl;
-    // TODO:  Determine strategy for mapping screen coordinates to button striker locations.
-    // Perhaps calcluate mouse ranges in stertup and do simpler comparisions here
-
-    if (button == GLUT_LEFT_BUTTON &&
+    // button ranges are previously calculated (at startup)
+    // and stored in sphRng, cubRng, plsRng, minRng arrays
+    // respectively for the butons for Sphere, Cube, Plus, and minus.
+    // Coordinate order { LowX, LowY, HighX, HighY }
+    
+    // Detect sphere button click
+    if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN &&
           x >= sphRng[0] && x <= sphRng[2] && y >= sphRng[1] && y <= sphRng[3]) 
     {
-        currentObj = 'S';
-        objectGeneralInit();
+        currentObj = 'S';       // set object type code
+        objectGeneralInit();    // reset cardinal position and rotation wait
     }
-    else if (button == GLUT_LEFT_BUTTON && 
+    // Detect cube button click
+    else if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN &&
         x >= cubRng[0] && x <= cubRng[2] && y >= cubRng[1] && y <= cubRng[3]) 
     {
-        currentObj = 'C';
-        objectGeneralInit();
+        currentObj = 'C';       // set object type code
+        objectGeneralInit();    // reset cardinal position and rotation wait
     }
-    else if (button == GLUT_LEFT_BUTTON &&
+    // Detect plus button click
+    else if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN &&
         x >= plsRng[0] && x <= plsRng[2] && y >= plsRng[1] && y <= plsRng[3])
     {
-        if (g_ObjectSize <= g_Object_Max_Size)
-            g_ObjectSize += 5;
+        if (g_ObjectSize <= g_Object_Max_Size)  // if there is room to grow
+            g_ObjectSize += 5;                  // increase object size
     }
-    else if (button == GLUT_LEFT_BUTTON &&
+    // Detect minus button click
+    else if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN &&
         x >= minRng[0] && x <= minRng[2] && y >= minRng[1] && y <= minRng[3])
     {
-        if (g_ObjectSize >= g_Object_Min_Size)
-            g_ObjectSize -= 5;
+        if (g_ObjectSize >= g_Object_Min_Size)  // if the object can shrink
+            g_ObjectSize -= 5;                  // decrease object size
     }
+
     else if (button == GLUT_LEFT_BUTTON && state == GLUT_DOWN) {
         // move the object to equivalent x,y position in the world
-        g_ObjectXPos = toWorldX(x);
-        g_ObjectYPos = toWorldY(y);
+        g_ObjectXPos = toWorldX(x);   // set object to corresponding x pos. in world
+        g_ObjectYPos = toWorldY(y);   // set object to corresponding y pos. in world
+        // all objects remain in the object z-layer.
     }
-    glutPostRedisplay();
+    glutPostRedisplay();    // call for a redisplay 
 }
 
 
 
-
+// drawUI - called by the display_func() to draw the buttons for the user interface
 void drawUI() {
     // disable the lighting while rendering these items
     glDisable(GL_LIGHTING);
 
+    // render these items in glOrtho, regardless of modeler mode
     glOrtho(-canvas_Width / 2.0, canvas_Width / 2.0, -canvas_Height / 2.0, canvas_Height / 2.0, 0.0, 800.0);
     glLoadIdentity();
 
-    glPushMatrix();
+    glPushMatrix();   // put us back to the world position
 
+    glDisable(GL_DEPTH_TEST); // render over world objects
+
+    // All buttons are rendered using vertex and color arrays
+    // The outer border of the button (the "Box") is rendered
+    // using the same arrays for each object but the Icon 
+    // inside the button has a distinct array for each
 
     // Sphere button
+    // Translate to button location
     glTranslatef(g_SphereIcon_x, g_SphereIcon_y, g_ObjectZPos);
 
-    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_VERTEX_ARRAY);   // 
     glEnableClientState(GL_COLOR_ARRAY);
 
-
-    glVertexPointer(3, GL_FLOAT, 0, g_Box_Vertices);
+    // set arrays for outer border
+    glVertexPointer(3, GL_FLOAT, 0, g_Box_Vertices); 
     glColorPointer(3, GL_FLOAT, 0, g_Box_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4);  // draw border
 
+    // set arrays for inner icon
     glVertexPointer(3, GL_FLOAT, 0, g_CircleIcon_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_CircleIcon_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 23);
+    glDrawArrays(GL_LINE_LOOP, 0, 23); // draw circle icon
 
+
+    // Cube button
+    // Translate to button location (relative to previous button)
     glTranslatef(g_IconMargin + g_Icon_Outer_Size, 0.0f, 0.0f);
 
+    // set arrays for outer border
     glVertexPointer(3, GL_FLOAT, 0, g_Box_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_Box_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4);  // draw border
 
+    // set arrays for inner icon
     glVertexPointer(3, GL_FLOAT, 0, g_SquareIcon_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_SquareIcon_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4);  // draw square icon
 
 
-    glPopMatrix();
-    glPushMatrix();
+    glPopMatrix();      // reset for next button panel
+    glPushMatrix();     // capture matrix state
 
+    // Plus button
+    // Translate to button location
     glTranslatef(g_PlusIcon_x, g_PlusIcon_y, g_ObjectZPos);
 
+    // set arrays for outer border
     glVertexPointer(3, GL_FLOAT, 0, g_Box_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_Box_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4); // draw border
 
+    // set arrays for inner icon
     glVertexPointer(3, GL_FLOAT, 0, g_PlusIcon_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_PlusIcon_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 13);
+    glDrawArrays(GL_LINE_LOOP, 0, 13); // draw plus icon
 
+    // Translate to button location (relative to previous button)
     glTranslatef(g_IconMargin + g_Icon_Outer_Size, 0.0f, 0.0f);
 
+    // set arrays for outer border
     glVertexPointer(3, GL_FLOAT, 0, g_Box_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_Box_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4); // draw border
 
+    // set arrays for inner icon
     glVertexPointer(3, GL_FLOAT, 0, g_MinusIcon_Vertices);
     glColorPointer(3, GL_FLOAT, 0, g_MinusIcon_Colors);
-    glDrawArrays(GL_LINE_LOOP, 0, 4);
+    glDrawArrays(GL_LINE_LOOP, 0, 4); // draw minus icon
 
-
+    // diable vertex and color array rendering
     glDisableClientState(GL_VERTEX_ARRAY);
     glDisableClientState(GL_COLOR_ARRAY);
 
-    glPopMatrix();
+    glPopMatrix();  // reset matrix
 
 
 
-    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHTING);  // turn the lighting back on, just in case
 }
 
+
+// display_func - display handler 
 void display_func()
 {
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
-    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_DEPTH_TEST);       // enable depth test for perspective operations
 
-    glClearColor(0.0, 0.0, 0.0, 1.0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClearColor(0.0, 0.0, 0.0, 1.0);  // set black background
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // clear, including the depth buffer
 
-    glTranslatef(0.0f, 0.0f, g_CameraZPos * -1);
+    // EXTRA CREDIT - zoom function
+    glTranslatef(0.0f, 0.0f, g_CameraZPos * -1);    // set world position by camera position    
 
-    setLighting();
+    setLighting();  // called to set all of the lighting variables
 
+    // display the main object. Which is dictated by the currentObj global variable
     if (currentObj == 'S') {
+        // renders a sphere at object position and rotation, using specific size
         drawSphere(g_ObjectXPos, g_ObjectYPos, g_ObjectRotPos, g_ObjectSize);
     }
     else if (currentObj == 'C') {
+        // renders a cube at object positon and rotation, using 
         drawCube(g_ObjectXPos, g_ObjectYPos, g_ObjectRotPos, g_ObjectSize);
     }
 
     // draw the user interface, complete with buttons
-    drawUI();
+    drawUI();   
 
     glutSwapBuffers();
-    //glFlush();   // may need to uncomment this line!
 }
 
+// setButtonRanges - called in main to establish button hotspots
+//                   in screen coordinates relative to world-rendered 
+//                   buttons coordinates.
 void setButtonRanges() {
+    // calculate distance to edge of square button from center
     int halfSpan = g_Icon_Outer_Size / 2 + 1;
+
+    // each button array has coordinates in the following order:
+    // { LowX, LowY, HighX, HighY }
+
+    // set sphere button range
     sphRng[0] = toMouseX(g_SphereIcon_x) - halfSpan;
     sphRng[1] = toMouseY(g_SphereIcon_y) - halfSpan;
     sphRng[2] = toMouseX(g_SphereIcon_x) + halfSpan;
     sphRng[3] = toMouseY(g_SphereIcon_y) + halfSpan;
 
+    // set cube button range
     cubRng[0] = toMouseX(g_CubeIcon_x) - halfSpan;
     cubRng[1] = toMouseY(g_CubeIcon_y) - halfSpan;
     cubRng[2] = toMouseX(g_CubeIcon_x) + halfSpan;
     cubRng[3] = toMouseY(g_CubeIcon_y) + halfSpan;
 
+    // set plus button range
     plsRng[0] = toMouseX(g_PlusIcon_x) - halfSpan;
     plsRng[1] = toMouseY(g_PlusIcon_y) - halfSpan;
     plsRng[2] = toMouseX(g_PlusIcon_x) + halfSpan;
     plsRng[3] = toMouseY(g_PlusIcon_y) + halfSpan;
 
+    // set minus button range
     minRng[0] = toMouseX(g_MinusIcon_x) - halfSpan;
     minRng[1] = toMouseY(g_MinusIcon_y) - halfSpan;
     minRng[2] = toMouseX(g_MinusIcon_x) + halfSpan;
@@ -568,9 +665,10 @@ void setButtonRanges() {
 
 
 }
+
 // #define canvas_name "Program 5 Mini-Modeler";
 
-
+// A projection function used to reset to perspetive 
 void my_perspective_projection(int width, int height)
 {
     GLdouble width_bound, height_bound;
@@ -585,63 +683,71 @@ void my_perspective_projection(int width, int height)
     glMatrixMode(GL_MODELVIEW);
 }
 
-
+// handles keyboard callbacks
 void keyboardFunction(unsigned char value, int x, int y) {
+    // Toggles perspective mode
     if (value == 'P' || value == 'p') {
         if (g_IsPerpectiveView) {
-            glutReshapeFunc(my_3d_projection);
-            my_3d_projection(canvas_Width, canvas_Height);
+            glutReshapeFunc(my_3d_projection);  // redeclare reshape function
+            my_3d_projection(canvas_Width, canvas_Height);  // call reshape function
         }
         else
         {
-            glutReshapeFunc(my_perspective_projection);
-            my_perspective_projection(canvas_Width, canvas_Height);
+            glutReshapeFunc(my_perspective_projection);  // redeclare reshape function
+            my_perspective_projection(canvas_Width, canvas_Height);  // call reshape function
         }
-        g_IsPerpectiveView = !g_IsPerpectiveView;
+        g_IsPerpectiveView = !g_IsPerpectiveView;  // toggles the perspective flag.
     }
     // EXTRA CREDIT:  On user input of C, change material
     else if (value == 'C' || value == 'c')
     {
-        if (g_ObjectMat.type == 'C') {
-            g_ObjectMat = mSilver;
+        // check material "type" to decide new material
+        if (g_ObjectMat.type == 'C') {  // current material is Copper
+            g_ObjectMat = mSilver;      // set material to Silver
         }
-        else if (g_ObjectMat.type == 'S') {
-            g_ObjectMat = mCopper;
+        else if (g_ObjectMat.type == 'S') { // current material is Silver
+            g_ObjectMat = mCopper;          // set material to Copper
         }
     }
     // EXTRA CREDIT:  On user input of F, zoom in
     //                and on user input of B, zoom out
-    else if (g_IsPerpectiveView && (value == 'F' || value == 'f'))
+    else if (g_IsPerpectiveView && // only in perspective mode
+        (value == 'F' || value == 'f'))
     {
-        if (g_CameraZPos > g_CameraZMin) {
-            g_CameraZPos -= 10;
+        // Zoom in
+        if (g_CameraZPos > g_CameraZMin) { // skip if alredy at min pos.
+            g_CameraZPos -= 10;     // move camera closer to objects
             my_perspective_projection(canvas_Width, canvas_Height);
         }
     }
-    else if (g_IsPerpectiveView && (value == 'B' || value == 'b'))
+    else if (g_IsPerpectiveView &&   // only in perspective mode 
+        (value == 'B' || value == 'b'))
     {
-        if (g_CameraZPos < g_CameraZMax)
+        // Zoom out
+        if (g_CameraZPos < g_CameraZMax)   // skip if already at max pos.
         {
-            g_CameraZPos += 10;
+            g_CameraZPos += 10;      // move camera away from objects
             my_perspective_projection(canvas_Width, canvas_Height);
         }
     }
 }
 
-
+// Main method
 int main(int argc, char** argv)
 {
     glutInit(&argc, argv);
     my_setup(canvas_Width, canvas_Height, canvas_Name);
 
-    setButtonRanges();
+    setButtonRanges();  // set the UI button strike zones
 
-    glutDisplayFunc(display_func);
-    glutMouseFunc(mouseFunction);
+    glutDisplayFunc(display_func);  // set the display function
+    glutMouseFunc(mouseFunction);   // set the mouse function
 
+    // init the timer, this will handle frame animation,
+    // with consistent timing throughout the lifetime
     glutTimerFunc(g_RotationTimeout, timerFunc, TID_ROT);
-    glutKeyboardFunc(keyboardFunction);
-    objectGeneralInit();
+    glutKeyboardFunc(keyboardFunction);      // set the keyboard function
+    objectGeneralInit();    // set startup object to initial position
     glutMainLoop();
     return 0;
 }
